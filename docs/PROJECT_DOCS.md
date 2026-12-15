@@ -227,7 +227,7 @@ custom_rules:
 **配置规则**：
 - **启用规则源**: 在 `sources` 列表下添加一项，填写 `name` / `category` / `url` / `id`
 - **禁用规则源**: 将该项用 `#` 注释掉或直接删除
-- **ID 唯一性**: 每个 AdBlock 源的 `id` 必须唯一，重复 ID 会被跳过并警告
+- **ID 唯一性**: 每个 AdBlock 源的 `id` 必须唯一；重复 ID、引用不存在的源 ID、重复 `output`、非法 `category`/`url` 均在加载配置时 fail-fast 终止（不再静默跳过）
 - **B（bo）去重**: `category: bo` 展开为 mobile+pc 两条记录，URL 相同时只下载一次，结果共享
 - **组合规则**: `custom_rules` 段定义所有 AdBlock 产出文件，`output` 指定文件名，`sources` 用 ID 列表引用已抓取的源，`description` 可选（自定义描述文本）
 
@@ -401,9 +401,9 @@ python -m scripts.fetch_dns_rules
 **类**: `DnsRuleMerger`
 
 **核心逻辑**：
-1. 读取系统临时目录中的 `dns_fetch_meta.json` 获取成功抓取的 DNS 规则文件
+1. 读取系统临时目录中的 `dns_fetch_meta.json` 获取成功抓取的 DNS 规则文件（元数据缺失或损坏时跳过本次 DNS 合并并保留上次产物，不中断 AdBlock 管道）
 2. 读取 `config/dns.header` 获取输出模板
-3. 加载所有 DNS 规则文件内容
+3. 加载所有 DNS 规则文件内容；非 ASCII 规则做 Unicode NFKC 规范化（与 AdBlock 管道一致）
 4. 去重：例外规则（`@@` 开头）和普通规则
 
 **DNS 规则合并特点**：
@@ -517,7 +517,7 @@ flowchart TB
 - **统一合并**: `scripts/run_all.py` 单进程执行 DNS 合并 + AdBlock custom_rules 组合规则（含核心的 adblock-mo/pc），消除多次进程启动开销
 - **条件部署**: 仅当规则文件有变更时（`git diff --cached --quiet` 检测），才执行 Pages 配置、上传产物、部署步骤
 - **脚本执行**: `uv run --no-project python -m scripts.run_all`
-- **产物完整性校验**: `python -m scripts.validate_dist` 只读检查规则数下限、`! Version`、Checksum 无 padding、头部占位符与 AdBlock 空行；异常时阻止部署
+- **产物完整性校验**: `python -m scripts.validate_dist` 只读检查规则数下限、`! Version`、Checksum 无 padding 且独立复算一致、头部占位符、AdBlock 空行、头部声明规则数与实际行数一致；并与 git HEAD 上一版对比，规则数骤降（低于基线 50%）时阻止部署（有意精简源配置可设 `FF_SKIP_BASELINE=1` 跳过基线单项）
 - **缓存刷新**: 部署成功后调用 Cloudflare `purge_cache`（需配置 `CF_ZONE_ID` / `CF_API_TOKEN`；未配置则自动跳过）
 - **缓存**: uv 缓存 + GitHub Actions cache 双重加速
 - **运行后清理**: 提交前自动删除 `scripts/` 中的临时 `.txt` 文件和 `__pycache__` 字节码缓存

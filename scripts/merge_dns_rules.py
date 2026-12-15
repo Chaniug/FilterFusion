@@ -4,12 +4,12 @@ from __future__ import annotations
 
 import json
 import sys
-import tempfile
+import unicodedata
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from scripts.utils import generate_version
+from scripts.utils import DNS_FETCH_META_FILE, generate_version
 
 
 class DnsRuleMerger:
@@ -45,23 +45,22 @@ class DnsRuleMerger:
         self.final_rule_count: int = 0
         self.start_time: datetime = datetime.now()
 
-    def load_metadata(self) -> dict[str, Any]:
-        """加载 DNS 规则抓取元数据。"""
-        meta_path = Path(tempfile.gettempdir()) / "filterfusion" / "dns_fetch_meta.json"
+    def load_metadata(self) -> dict[str, Any] | None:
+        """加载 DNS 规则抓取元数据。
+
+        元数据缺失或损坏时返回 None（由 merge() 跳过 DNS 合并）——
+        这里不能 sys.exit，否则会中断 merge_all 中独立的 AdBlock 管道。
+        """
+        meta_path = DNS_FETCH_META_FILE
 
         if not meta_path.exists():
-            print(f"❌ 找不到 DNS 抓取元数据文件 {meta_path}")
-            sys.exit(1)
+            return None
 
         try:
-            data = json.loads(meta_path.read_text(encoding="utf-8"))
-            return data
-        except json.JSONDecodeError as e:
-            print(f"❌ DNS 元数据文件格式不正确 {e}")
-            sys.exit(1)
-        except Exception as e:
-            print(f"❌ 加载 DNS 元数据出错: {e}")
-            sys.exit(1)
+            return json.loads(meta_path.read_text(encoding="utf-8"))
+        except (json.JSONDecodeError, OSError) as e:
+            print(f"⚠️ 读取 DNS 元数据失败 {meta_path}: {e}")
+            return None
 
     def load_header_template(self) -> str:
         """加载 DNS 规则头部模板。"""
@@ -120,6 +119,10 @@ class DnsRuleMerger:
                     rule = line.strip()
                     if not rule:
                         continue
+                    # 与 AdBlock 管道保持同一规范化标准：非 ASCII 规则做 NFKC
+                    # （如全角 ｜｜ａｄｓ．ｃｏｍ＾ → ||ads.com^），再做去重。
+                    if not rule.isascii():
+                        rule = unicodedata.normalize("NFKC", rule).strip()
 
                     # 跳过注释行（但以 ! 开头的注释保留在头部，这里跳过）
                     if rule.startswith("!"):
@@ -172,7 +175,10 @@ class DnsRuleMerger:
     def merge(self) -> None:
         # 步骤1: 加载元数据
         metadata = self.load_metadata()
-        sources = metadata["sources"]
+        if metadata is None:
+            print("⚠️ 没有可用的 DNS 抓取元数据，跳过 DNS 合并（dist/dns-blocklist.txt 保留上次版本）")
+            return
+        sources = metadata.get("sources") or []
 
         # 检查是否有成功抓取的源
         # 注意：此处只能跳过 DNS 合并，不能 sys.exit —— 否则会中断 merge_all

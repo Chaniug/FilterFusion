@@ -57,6 +57,7 @@ class RuleFetcher(BaseFetcher):
 
         sources: list[SourceInfo] = []
         seen_ids: set[str] = set()
+        errors: list[str] = []
 
         try:
             data: dict[str, Any] = yaml.safe_load(config_path.read_text(encoding="utf-8")) or {}
@@ -64,7 +65,7 @@ class RuleFetcher(BaseFetcher):
             print(f"❌ YAML 解析失败: {e}")
             sys.exit(1)
 
-        # 解析 sources 段
+        # 解析 sources 段。配置错误统一收集后 fail-fast，避免带病配置静默产出缩水文件。
         raw_sources = data.get("sources") or []
         for idx, item in enumerate(raw_sources, 1):
             source_id = str(item.get("id", "")).strip()
@@ -74,23 +75,27 @@ class RuleFetcher(BaseFetcher):
             category = CATEGORY_MAP.get(raw_category, "")
 
             if not name or not url:
-                print(f"⚠️ 第 {idx} 个源缺少 name 或 url，跳过")
+                errors.append(f"第 {idx} 个源缺少 name 或 url")
                 continue
 
-            if not url.startswith("http"):
-                print(f"⚠️ 第 {idx} 个源 url 无效: {url}")
+            if not url.startswith(("http://", "https://")):
+                errors.append(f"第 {idx} 个源 url 无效: {url}")
                 continue
 
             if not category:
-                print(f"⚠️ 第 {idx} 个源 category 无效 '{raw_category}'（应为 mo/pc/bo），默认为 mobile")
-                category = "mobile"
+                errors.append(f"第 {idx} 个源 category 无效 '{raw_category}'（应为 mo/pc/bo）")
+                continue
+
+            if source_id:
+                if source_id in seen_ids:
+                    errors.append(f"第 {idx} 个源 ID 重复: '{source_id}'")
+                    continue
+                seen_ids.add(source_id)
+            else:
+                print(f"⚠️ 第 {idx} 个源未设置 id（无法被 custom_rules 引用）: {name}")
 
             # both 展开为 mobile + pc 两条记录（URL 相同，fetch 阶段按 URL 去重）
-            if category == "both":
-                targets = ["mobile", "pc"]
-            else:
-                targets = [category]
-
+            targets = ["mobile", "pc"] if category == "both" else [category]
             for cat in targets:
                 record: SourceInfo = {
                     "name": name,
@@ -99,30 +104,35 @@ class RuleFetcher(BaseFetcher):
                     "enabled": True,
                 }
                 if source_id:
-                    # both 源两条记录共享同一 id（用于组合规则按 ID 引用）
-                    if source_id in seen_ids and cat == targets[0]:
-                        print(f"⚠️ 重复的源 ID '{source_id}'，跳过")
-                        break
-                    if source_id not in seen_ids:
-                        seen_ids.add(source_id)
                     record["id"] = source_id
                 sources.append(record)
 
         # 解析 custom_rules 段
         raw_custom = data.get("custom_rules") or []
+        seen_outputs: set[str] = set()
         for item in raw_custom:
             output = str(item.get("output", "")).strip()
             rule_sources = item.get("sources") or []
             description = str(item.get("description", "")).strip()
             if not output or not rule_sources:
-                print(f"⚠️ 组合规则缺少 output 或 sources，跳过")
+                errors.append("组合规则缺少 output 或 sources")
                 continue
 
             # 规范化 source_ids 为字符串列表
             source_ids = [str(s).strip() for s in rule_sources if str(s).strip()]
             if not source_ids:
-                print(f"⚠️ 组合规则 '{output}' 的 sources 为空，跳过")
+                errors.append(f"组合规则 '{output}' 的 sources 为空")
                 continue
+
+            unknown = [sid for sid in source_ids if sid not in seen_ids]
+            if unknown:
+                errors.append(f"组合规则 '{output}' 引用了不存在的源 ID: {unknown}")
+                continue
+
+            if output in seen_outputs:
+                errors.append(f"组合规则 output 重复: '{output}'")
+                continue
+            seen_outputs.add(output)
 
             rule_config: dict[str, Any] = {
                 "output": output,
@@ -131,6 +141,12 @@ class RuleFetcher(BaseFetcher):
             if description:
                 rule_config["description"] = description
             self.custom_rules.append(rule_config)
+
+        if errors:
+            for err in errors:
+                print(f"❌ {err}")
+            print(f"❌ 配置校验失败（{len(errors)} 项），请修正 config/sources.yaml")
+            sys.exit(1)
 
         print(f"加载了 {len(sources)} 个规则源，{len(self.custom_rules)} 个组合规则")
         return sources

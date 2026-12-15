@@ -467,7 +467,7 @@ Common reasons rules don't take effect: format incompatibility, tool rule-count 
 
 ### Q5: How large are the files? What about performance?
 
-Typically 2–5 MB (depending on source count). Modern browsers and DNS tools handle this easily. Periodically review file size and remove unused sources.
+Typically 3–8 MB (roughly 4–7 MB at present, depending on source count). Modern browsers and DNS tools handle this easily. Periodically review file size and remove unused sources.
 
 ### Q6: I found a false positive or false negative. What now?
 

@@ -10,7 +10,7 @@ import asyncio
 import hashlib
 import json
 import random
-import tempfile
+import re
 from datetime import UTC, datetime
 from email.utils import parsedate_to_datetime
 from enum import StrEnum
@@ -18,6 +18,8 @@ from pathlib import Path
 from typing import Any
 
 import httpx
+
+from scripts.utils import meta_file
 
 # 并发抓取上限：对 raw.githubusercontent.com 友好的保守值，避免触发 429 限流
 _MAX_CONCURRENT_FETCH = 8
@@ -56,7 +58,7 @@ class BaseFetcher:
         self.project_root: Path = Path(__file__).resolve().parent.parent
 
         self.rules_dir: Path = self.project_root / "scripts"
-        self.meta_file: Path = Path(tempfile.gettempdir()) / "filterfusion" / meta_filename
+        self.meta_file: Path = meta_file(meta_filename)
         self.meta_file.parent.mkdir(parents=True, exist_ok=True)
         self.filename_prefix: str = filename_prefix
         self.log_tag: str = log_tag or meta_filename
@@ -67,8 +69,13 @@ class BaseFetcher:
         raise NotImplementedError
 
     def _safe_filename(self, name: str) -> str:
-        """生成安全的文件名（可加前缀区分不同管道）。"""
-        safe_name = self.filename_prefix + name.replace(" ", "_").lower().replace(".", "")
+        """生成安全的文件名（可加前缀区分不同管道）。
+
+        去除路径分隔符与 Windows 非法字符，避免规则源名称含 / \\ : 等时
+        写出子目录或非法路径，同时防止目录穿越。
+        """
+        raw = self.filename_prefix + name.lower().replace(".", "")
+        safe_name = re.sub(r'[\\/:*?"<>|\s]+', "_", raw).strip("_")
         return f"{safe_name}.txt"
 
     async def fetch_single_rule(
@@ -169,7 +176,7 @@ class BaseFetcher:
                 target = target.replace(tzinfo=timezone.utc)
             delay = (target - datetime.now(UTC)).total_seconds()
             return max(0.0, delay)
-        except (TypeError, ValueError):
+        except TypeError, ValueError:
             return 0.0
 
     def _build_success(self, source: SourceInfo, filename: str, file_hash: str, timestamp: str) -> SourceMeta:
@@ -224,6 +231,13 @@ class BaseFetcher:
         """
         sources = self.load_sources()
         results: list[SourceMeta] = []
+
+        # 作废旧元数据：本次抓取若中途崩溃/被中断，下游 merge 会因缺 meta 而跳过，
+        # 而不是误读上次运行遗留的陈旧数据（写完后会以原子替换重新生成）。
+        try:
+            self.meta_file.unlink(missing_ok=True)
+        except OSError:
+            pass
 
         print(f"🔍 {self.log_tag}规则源: {len(sources)} 个", flush=True)
 
@@ -318,7 +332,10 @@ class BaseFetcher:
         }
         if self.custom_rules:
             meta["custom_rules"] = self.custom_rules
-        self.meta_file.write_text(json.dumps(meta, indent=2), encoding="utf-8")
+        # 原子写入：先写临时文件再 replace，避免并发/中断时读到半截 JSON
+        tmp_meta = self.meta_file.with_name(self.meta_file.name + ".tmp")
+        tmp_meta.write_text(json.dumps(meta, indent=2), encoding="utf-8")
+        tmp_meta.replace(self.meta_file)
 
         # 统计
         success_count = sum(1 for s in results if s["status"] == FetchStatus.SUCCESS)

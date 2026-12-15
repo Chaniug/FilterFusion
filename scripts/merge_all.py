@@ -7,13 +7,12 @@ from __future__ import annotations
 
 import json
 import sys
-import tempfile
 import time
-from pathlib import Path
 from typing import Any
 
 from scripts.merge_dns_rules import DnsRuleMerger
 from scripts.merge_rules import RuleMerger
+from scripts.utils import FETCH_META_FILE
 
 
 def main() -> None:
@@ -24,11 +23,11 @@ def main() -> None:
     DnsRuleMerger().merge()
 
     # AdBlock 规则合并（全部由 config/sources.yaml 的 custom_rules 驱动）
-    meta_path = Path(tempfile.gettempdir()) / "filterfusion" / "fetch_meta.json"
+    meta_path = FETCH_META_FILE
     if meta_path.exists():
         try:
             meta: dict[str, Any] = json.loads(meta_path.read_text(encoding="utf-8"))
-        except (json.JSONDecodeError, OSError):
+        except json.JSONDecodeError, OSError:
             meta = {}
         custom_rules = meta.get("custom_rules") or []
         if custom_rules:
@@ -44,6 +43,8 @@ def main() -> None:
             merger.flush_summary()
         else:
             print("\n⚠️ 没有定义任何 custom_rules，跳过 AdBlock 规则合并")
+    else:
+        print("\n⚠️ 找不到 AdBlock 抓取元数据，跳过 AdBlock 规则合并")
 
     elapsed = time.perf_counter() - start
     print(f"✅ 全部合并完成，总耗时: {elapsed:.2f}秒")

@@ -35,6 +35,8 @@ class DnsRuleFetcher(BaseFetcher):
             sys.exit(1)
 
         sources: list[SourceInfo] = []
+        errors: list[str] = []
+        seen_names: set[str] = set()
         try:
             data: dict[str, Any] = yaml.safe_load(config_path.read_text(encoding="utf-8")) or {}
         except yaml.YAMLError as e:
@@ -47,12 +49,18 @@ class DnsRuleFetcher(BaseFetcher):
             url = str(item.get("url", "")).strip()
 
             if not name or not url:
-                print(f"⚠️ 第 {idx} 个 DNS 源缺少 name 或 url，跳过")
+                errors.append(f"第 {idx} 个 DNS 源缺少 name 或 url")
                 continue
 
-            if not url.startswith("http"):
-                print(f"⚠️ 第 {idx} 个 DNS 源 url 无效: {url}")
+            if not url.startswith(("http://", "https://")):
+                errors.append(f"第 {idx} 个 DNS 源 url 无效: {url}")
                 continue
+
+            # 文件名由 name 推导，重复 name 会静默覆盖同一文件
+            if name in seen_names:
+                errors.append(f"第 {idx} 个 DNS 源 name 重复: '{name}'")
+                continue
+            seen_names.add(name)
 
             sources.append(
                 {
@@ -61,6 +69,12 @@ class DnsRuleFetcher(BaseFetcher):
                     "enabled": True,
                 }
             )
+
+        if errors:
+            for err in errors:
+                print(f"❌ {err}")
+            print(f"❌ 配置校验失败（{len(errors)} 项），请修正 config/dns_sources.yaml")
+            sys.exit(1)
 
         print(f"加载了 {len(sources)} 个 DNS 规则源", flush=True)
         return sources
