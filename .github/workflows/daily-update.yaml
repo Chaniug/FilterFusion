@@ -151,11 +151,18 @@ jobs:
 
     - name: 🧹 清空 github-pages 历史部署记录（仅保留最新）
       if: steps.commit-and-push.outputs.deploy == 'true'
-      uses: strumwolf/delete-deployment-environment@v2
-      with:
-        token: ${{ secrets.GITHUB_TOKEN }}
-        environment: github-pages
-        onlyRemoveDeployments: true
+      env:
+        GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      run: |
+        REPO="${{ github.repository }}"
+        # 列出 github-pages 环境的部署（按创建时间新→旧），保留最新 1 条，删除其余历史记录。
+        IDS=$(gh api "repos/$REPO/deployments?environment=github-pages&per_page=100" \
+          --jq 'sort_by(.created_at) | reverse | .[1:] | .[].id' || true)
+        for id in $IDS; do
+          echo "  🗑️ 删除旧部署 $id"
+          gh api -X DELETE "repos/$REPO/deployments/$id" >/dev/null 2>&1 || true
+        done
+        echo "✅ github-pages 历史部署记录已清理"
 
     - name: 🚀 部署到 GitHub Pages
       id: deployment
