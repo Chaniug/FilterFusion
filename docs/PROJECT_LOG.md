@@ -4,6 +4,25 @@
 
 ---
 
+## 2026-12-15（技术债加固 + 双周发布 workflow 修复 + 文档同步）
+
+### 配置与健壮性
+- `fetch_rules.py` / `fetch_dns_rules.py` 配置加载 fail-fast：重复 id、引用不存在的源 id、重复 output、非法 category/url、DNS 源重名均报错终止
+- `base_fetcher.py`：抓取开始作废旧元数据、元数据原子写入（`.tmp` + `replace`）、文件名清洗路径/非法字符
+- `utils.py` 集中元数据路径常量；`merge_dns_rules.py` 缺元数据返回 None 跳过而不中断 AdBlock 管道
+- `merge_rules.py`：checksum 计算由三遍全量 split/join 改为单遍构造；DNS 管道补 Unicode NFKC 规范化
+- `validate_dist.py`：Checksum 独立复算比对、头部 `Combined rules`/`Blocked domains` 计数一致、git HEAD 基线规则数骤降（<50%）拦截（`FF_SKIP_BASELINE=1` 可跳过基线）
+
+### CI
+- `weekly-release.yml`：修复 `grep -vcE ... || echo 0` 零命中产生 `"0\n0"` 的算术失效，改为 `|| true`；补 `timeout-minutes: 15`
+- `daily-update.yaml`：移除 `strumwolf/delete-deployment-environment@v2`（旧 Node 运行时），改用 `gh api` 清理旧 `github-pages` 部署
+
+### 测试与文档
+- 本地测试（`tests/` 仍仅本地维护、不随仓库分发）：补充 checksum 端到端、DNS NFKC、配置校验、校验增强用例，76 passed；black/isort/mypy/basedpyright 全绿
+- README/README_EN Q5 体积口径改为 3–8 MB（当前约 4–7 MB）；PROJECT_DOCS/wiki 同步 fail-fast、NFKC、元数据生命周期、校验项与配置说明
+
+---
+
 ## 2026-11-06（产物完整性校验 + 依赖防御 + 仓库精简 + 文档同步）
 
 ### 可靠性

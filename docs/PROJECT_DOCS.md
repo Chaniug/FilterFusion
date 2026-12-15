@@ -69,7 +69,7 @@ flowchart LR
         direction LR
         A1[("config/<br/>sources.yaml")] -->|M 类源| B1["fetch_all.py<br/>统一入口并发抓取<br/>httpx + HTTP/2"]
         B1 --> C1[("scripts/*.txt<br/>原始规则")]
-        B1 --> M1[("临时目录/<br/>fetch_meta.json<br/>运行后自动消失")]
+        B1 --> M1[("临时目录/<br/>fetch_meta.json<br/>下次抓取作废")]
         C1 --> D1["merge_all.py → merge_custom<br/>按 custom_rules 引用 ID<br/>分类 → 去重 → 排序"]
         D1 --> E1a[("dist/<br/>adblock-mo.txt")]
         D1 --> E1b[("dist/<br/>adblock-pc.txt")]
@@ -81,7 +81,7 @@ flowchart LR
         direction LR
         A2[("config/<br/>dns_sources.yaml")] -->|配置源 URL| B2["fetch_dns_rules.py<br/>异步并发下载<br/>httpx + HTTP/2"]
         B2 --> C2[("scripts/dns_*.txt<br/>DNS 原始规则")]
-        B2 --> M2[("临时目录/<br/>dns_fetch_meta.json<br/>运行后自动消失")]
+        B2 --> M2[("临时目录/<br/>dns_fetch_meta.json<br/>下次抓取作废")]
         C2 --> D2["merge_dns_rules.py<br/>去重合并<br/>简化处理"]
         D2 --> E2[("dist/<br/>dns-blocklist.txt")]
         D2 -->|控制台输出| F2["📊 DNS 合并摘要<br/>(打印至 CI 日志)"]
@@ -110,7 +110,7 @@ flowchart LR
 | 阶段 | 输入 | 处理 | 输出 |
 |------|------|------|------|
 | 配置 | `config/sources.yaml` | 定义规则源 URL、名称、类别、ID、组合规则 | — |
-| 抓取 | 各源 URL | HTTP GET 下载，计算 SHA256 哈希 | `scripts/*.txt`（临时文件，运行后清理） |
+| 抓取 | 各源 URL | HTTP GET 下载，计算 SHA256 哈希 | `scripts/*.txt`（临时文件，CI 提交前清理） |
 | 合并 | 原始规则文件 + header 模板 | Unicode 规范化 → 分类 → 去重 → 排序 | `dist/adblock-mo.txt` |
 | 输出 | 合并结果 | 写入主文件、摘要打印至控制台 | `dist/adblock-mo.txt` |
 
@@ -122,7 +122,7 @@ flowchart LR
 FilterFusion/
 ├── .github/workflows/         # CI/CD 工作流
 │   ├── daily-update.yaml      # 每日自动更新（含 Pages 部署）
-│   └── weekly-release.yml     # 每周 Release 打包
+│   └── weekly-release.yml     # 双周快照发布（周日触发 + 奇数周 gate）
 ├── assets/
 │   └── preview.png            # 项目预览图
 ├── config/
@@ -268,12 +268,12 @@ python -m scripts.fetch_all
 2. 对每个源发起异步 HTTP GET 请求下载规则文件（`httpx.AsyncClient` + HTTP/2 多路复用）
 3. 计算下载内容的 SHA256 哈希值
 4. 保存到 `scripts/` 目录（文件名由源名称安全转换而来）
-5. 写入元数据到系统临时目录（`fetch_meta.json`，运行后自动消失）
+5. 写入元数据到系统临时目录（`fetch_meta.json`；每次抓取开始作废旧记录，写完以临时文件 + 原子替换落盘）
 
 **关键特性**：
 - **异步并发下载**: 使用 `httpx.AsyncClient` + `asyncio.gather()` 原生并发，HTTP/2 多路复用使同域源共享单条 TLS 连接
 - **重试机制**: 最多 3 次重试，递增超时（35s → 50s → 65s），适配大型规则文件
-- **增量更新**: 通过哈希对比可判断源是否有更新
+- **哈希记录**: 每个源下载后计算 SHA256 写入元数据；当前每次均全量下载，哈希用于排查/审计，不做增量拉取
 - **元数据记录**: 保存每次抓取的时间戳、状态、文件哈希
 
 **命令行使用**:
@@ -384,7 +384,7 @@ sources:
 2. 对每个源发起异步 HTTP GET 请求下载规则文件（复用 `fetch_rules.py` 的异步抓取逻辑）
 3. 计算下载内容的 SHA256 哈希值
 4. 保存到 `scripts/` 目录（文件名添加 `dns_` 前缀以区分 AdBlock 规则）
-5. 写入元数据到系统临时目录（`dns_fetch_meta.json`，运行后自动消失）
+5. 写入元数据到系统临时目录（`dns_fetch_meta.json`；每次抓取开始作废旧记录，写完以临时文件 + 原子替换落盘）
 
 **关键特性**：
 - 复用 `httpx.AsyncClient` + `asyncio.gather()` 异步并发下载
@@ -743,7 +743,7 @@ flowchart TD
 |------|--------|----------|
 | 注释 | 1 (最高) | 以 `!` 或 `[` 开头 |
 | 例外 | 2 | 以 `@@` 开头，或含 `#@#` 元素隐藏例外（例外规则可能包含其他语法） |
-| 正则 | 3 | 以 `/` 开头和结尾，含正则特殊字符（`.`, `*`, `+`, `?`, `\`, `[`, `]`, `(`, `)`, `{`, `}`, `^`, `$`, `\|`），支持标志 `i`, `g`, `m`。仅依赖正则特殊字符判断，避免误判长 URL |
+| 正则 | 3 | 以 `/` 开头且不以 `//` 开头，末尾存在另一个 `/`，且最后一个 `/` 之后的标志仅含 `i`/`g`/`m` 或为空；否则归为普通规则 |
 | HTML过滤 | 4 | 包含 `#%#`, `#$#`, `#?#`, `#+js(`, `scriptlet(` 等 AdGuard/uBlock 扩展语法 |
 | 元素隐藏 | 5 | 包含 `##`（元素隐藏规则） |
 | 特殊 | 6 | 选项部分（`$` 之后）含 `badfilter`, `important`, `csp=` 等修饰符 |
@@ -751,16 +751,26 @@ flowchart TD
 
 **注意事项**:
 - 分类优先级避免误判（如 `@@` 例外规则可能包含 `$elemhide`，应优先识别为例外）
-- 正则规则验证确保不是普通路径（如 `/ads.html`），仅依赖正则特殊字符判断
+- 正则规则以首尾 `/` + 合法标志（i/g/m）判定，避免误判普通路径（如 `/ads.html`）
 - HTML 过滤规则使用预编译正则一次性扫描，必须在元素隐藏之前判断（如 `#%#` 不是元素隐藏）
 - 特殊参数判断限定在选项部分（`$` 之后），避免误判规则路径
 
 ### 文件哈希校验
 
-- 每个源下载后计算 **SHA256** 哈希，存入系统临时目录的 `fetch_meta.json`（运行后自动消失）
-- 用于增量判断源是否有更新
+- 每个源下载后计算 **SHA256** 哈希，存入系统临时目录的 `fetch_meta.json`（下次抓取开始作废并原子替换）
+- 当前每次均全量下载，哈希用于排查/审计，不做增量拉取
 - 最终 AdBlock 文件按 ABP 规范计算 **MD5 + Base64** 校验和写入 `! Checksum:`（去掉 padding），DNS 文件不含校验和
 - 产物中不含空行，以兼容 AdGuard TS / Rust 两种 checksum 实现
+- `validate_dist` 会独立复算 checksum 并与声明值比对，同时核对头部规则计数与实际行数一致
+
+### 产物完整性校验（`scripts/validate_dist.py`）
+
+只读校验三个核心产物，任一失败即退出码 1 阻止部署：
+
+- 基础：文件存在非空、规则数下限（1000）、`! Version` 为 12 位、无未替换占位符
+- AdBlock：首行 `[Adblock Plus 2.0]`、Checksum 无 padding 且独立复算一致、无空行、头部 `Combined rules` 与实际规则行数一致
+- DNS：头部 `Blocked domains` 与实际规则行数一致，允许分组空行
+- 基线骤降：与 `git HEAD` 中上一版同名产物对比，规则数低于基线 50% 时判失败（疑似部分源抓取失败）；有意精简源配置时可设环境变量 `FF_SKIP_BASELINE=1` 跳过该项（非 git 环境自动跳过）
 
 ### 安全性
 

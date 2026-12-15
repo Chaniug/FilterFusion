@@ -17,7 +17,7 @@ FilterFusion 使用 GitHub Actions 实现完全自动化的规则更新和发布
 
 1. **抓取规则** — 单进程执行 `python -m scripts.run_all`，内部异步并发抓取 AdBlock + DNS 规则源
 2. **合并规则** — 按类别合并去重，生成最终规则文件
-3. **校验** — 检查文件非空，再由 `scripts.validate_dist` 校验规则数、Checksum 与头部字段
+3. **校验** — 检查文件非空，再由 `scripts.validate_dist` 做完整性校验（规则数、Checksum 独立复算、头部计数一致、相对 git HEAD 基线骤降 50% 拦截；`FF_SKIP_BASELINE=1` 可跳过基线）
 4. **提交推送** — 自动提交到 `main` 分支
 
 ### 执行流程
@@ -89,8 +89,9 @@ FilterFusion 规则快照 · YYYY.MM.DD
 1. **配置 Pages** — `actions/configure-pages@v6`
 2. **禁用 Jekyll** — 创建 `dist/.nojekyll` 文件
 3. **上传产物** — `actions/upload-pages-artifact@v5`
-4. **部署 Pages** — `actions/deploy-pages@v5`
-5. **刷新 CDN 缓存** — 调用 Cloudflare `purge_cache`（未配置 Secret 时自动跳过）
+4. **清理旧部署** — 用 `gh api` 删除 `github-pages` 历史部署，仅保留最新一条
+5. **部署 Pages** — `actions/deploy-pages@v5`
+6. **刷新 CDN 缓存** — 调用 Cloudflare `purge_cache`（未配置 Secret 时自动跳过）
 
 ### 优化配置
 
