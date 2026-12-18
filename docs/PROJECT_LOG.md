@@ -23,6 +23,21 @@
 
 ---
 
+## 2026-12-18（可发现性与曝光优化）
+
+### 仓库元数据
+- topics 重排：删除无关的 `aiblocks`（全站仅 4 个仓库），补充 `adblock-list` / `filter-list` / `adguard-home` / `pi-hole` / `dns` / `adblock` 等 12 个高流量主题。
+- description 改为含英文搜索关键词（AdBlock / DNS filter lists、uBlock Origin、AdGuard Home、Pi-hole）。
+- homepage 指向 README 订阅段落。
+
+### 内容与社区
+- README 中英双版新增「与直接订阅上游列表相比」差异化说明（NFKC 去重、7 级分类、产物校验、双管道同源）。
+- 新增 `assets/social-preview.jpg`（1280×640，约 295KB）供 GitHub Settings 上传；原 `assets/preview.png` 保留不动。
+- 新增 3 条 Discussions 种子帖：更新节奏与订阅说明、误报/漏报反馈模板、规则源与组合规则建议。
+- 全程使用公开三条订阅线路，未涉及任何私人域名。
+
+---
+
 ## 2026-11-06（产物完整性校验 + 依赖防御 + 仓库精简 + 文档同步）
 
 ### 可靠性

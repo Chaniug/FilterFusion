@@ -94,6 +94,18 @@ FilterFusion is a toolkit for automatically aggregating and merging multi-source
 
 > **One-line summary**: FilterFusion = auto-fetch + smart dedup + standard output + daily updates, so you focus on rule quality, not repetitive work.
 
+### 🆚 Compared with subscribing to upstream lists directly
+
+FilterFusion is not just a re-hosted mirror — it adds a **merge + quality-gate** layer on top of upstream sources:
+
+- **One subscription per platform** — AdGuard Mobile / Extra / Mobilestandard, Chinese rules and the self-maintained AdSuper are merged into one list for mobile and one for desktop
+- **Thorough deduplication** — rules are normalized with Unicode NFKC and deduplicated globally by rule text, avoiding bloat and duplicate hits from stacked sources
+- **Classified, not just concatenated** — grouped by ABP semantics (exception / element hiding / HTML injection / regex / special / blocking) so the output stays structured and readable
+- **Verifiable output** — every update checks the minimum rule count and the Checksum (no padding, no blank lines; compatible with both AdGuard TS and Rust implementations), and blocks the release on failure
+- **Two pipelines, one schedule** — AdBlock and DNS lists are rebuilt daily via UTC cron, plus a biweekly offline snapshot in Releases
+
+> Upstream lists are still worth subscribing to directly; if you want one link that covers multiple sources with unified dedup and validation, FilterFusion is built for exactly that.
+
 ## Subscription URLs
 
 Import any of the following links into your ad-blocking tool. **Each URL is in its own code block — click the copy button at the top-right to copy a single URL** (the first one is recommended; reachability varies by network, **if one fails just try the next**):
