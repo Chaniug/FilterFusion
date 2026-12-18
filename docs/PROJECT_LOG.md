@@ -32,7 +32,7 @@
 
 ### 内容与社区
 - README 中英双版新增「与直接订阅上游列表相比」差异化说明（NFKC 去重、7 级分类、产物校验、双管道同源）。
-- 新增 `assets/social-preview.jpg`（1280×640，约 295KB）供 GitHub Settings 上传；原 `assets/preview.png` 保留不动。
+- 社交预览图已在 GitHub Settings 配置（带 FilterFusion 品牌字的版本，无需在仓库保留备用图）；README 头图仍使用 `assets/preview.png`。
 - 新增 3 条 Discussions 种子帖：更新节奏与订阅说明、误报/漏报反馈模板、规则源与组合规则建议。
 - 全程使用公开三条订阅线路，未涉及任何私人域名。
 
